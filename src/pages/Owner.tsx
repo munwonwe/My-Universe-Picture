@@ -7,6 +7,7 @@ export function Owner() {
     ? [
         ["하는 일", profile.occupation],
         ["관심사", profile.interests],
+        ["취미", profile.hobbies],
         ["좋아하는 것", profile.favorites],
         ["가치관", profile.values],
         ["개인적인 목표", profile.goals],

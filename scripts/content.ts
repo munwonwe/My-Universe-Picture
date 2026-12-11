@@ -31,6 +31,7 @@ const profileSchema = z
     intro: z.string(),
     occupation: z.string(),
     interests: z.string(),
+    hobbies: z.string().default(""),
     favorites: z.string(),
     values: z.string(),
     goals: z.string(),
