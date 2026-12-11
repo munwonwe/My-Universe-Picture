@@ -1,0 +1,12 @@
+node_modules/
+dist/
+src/generated-content.json
+test-results/
+playwright-report/
+.env
+.env.*
+*.sqlite*
+*.db
+*.db-*
+data/
+backups/

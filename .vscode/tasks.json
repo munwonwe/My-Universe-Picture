@@ -1,0 +1,11 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Rainy Attic Static 개발 서버",
+      "type": "npm",
+      "script": "dev",
+      "problemMatcher": []
+    }
+  ]
+}

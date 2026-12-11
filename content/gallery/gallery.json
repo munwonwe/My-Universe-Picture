@@ -1,0 +1,20 @@
+[
+  {
+    "id": "night-window",
+    "title": "창가의 야경",
+    "description": "미니룸 삽화에서 잘라낸 장면입니다.",
+    "date": "2026-12-11",
+    "category": "다락방 삽화",
+    "image": "gallery/night-window.webp",
+    "thumbnail": "gallery/night-window-thumb.webp"
+  },
+  {
+    "id": "workbench",
+    "title": "오래된 작업대",
+    "description": "미니룸 삽화 속 CRT와 전자기기입니다.",
+    "date": "2026-12-11",
+    "category": "다락방 삽화",
+    "image": "gallery/workbench.webp",
+    "thumbnail": "gallery/workbench-thumb.webp"
+  }
+]

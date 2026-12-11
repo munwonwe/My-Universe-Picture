@@ -1,0 +1,12 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Rainy Attic Static (Edge)",
+      "type": "pwa-msedge",
+      "request": "launch",
+      "url": "http://localhost:5173/My-Universe-Picture/",
+      "webRoot": "${workspaceFolder}"
+    }
+  ]
+}
