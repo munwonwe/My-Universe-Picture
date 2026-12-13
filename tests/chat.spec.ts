@@ -11,13 +11,16 @@ async function mountChat(
   options: { deferReady?: boolean; failFirstLoad?: boolean } = {},
 ) {
   const loading = { requests: 0 };
-  await page.route(origin + "/**", (route) =>
-    route
-      .fetch({
-        url: "http://127.0.0.1:5181" + new URL(route.request().url()).pathname,
-      })
-      .then((upstream) => route.fulfill({ response: upstream })),
-  );
+  await page.route(origin + "/**", async (route) => {
+    // Read from the local server outside Playwright's page-bound response store.
+    const path = new URL(route.request().url()).pathname;
+    const upstream = await fetch("http://127.0.0.1:5181" + path);
+    await route.fulfill({
+      status: upstream.status,
+      headers: Object.fromEntries(upstream.headers),
+      body: Buffer.from(await upstream.arrayBuffer()),
+    });
+  });
   await page.route(
     (url) => url.origin + url.pathname === scriptUrl,
     (route) => {
@@ -261,6 +264,7 @@ test("handles expired verification and each API failure without losing the quest
   const send = page.getByRole("button", { name: "전송" });
   const input = page.getByRole("textbox", { name: "질문" });
   await input.fill("다시 보낼 질문");
+  await expect(verify).toBeVisible();
   await page.evaluate(() =>
     window.dispatchEvent(new Event("mock-challenge-error")),
   );
