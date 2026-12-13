@@ -26,3 +26,5 @@ npm.cmd run preview
 - [자산과 라이선스](design/ASSET_LICENSES.md) · [학습 가이드](docs/LEARNING_GUIDE.md)
 
 예상 공개 주소는 `https://munwonwe.github.io/My-Universe-Picture/`입니다. 최초 공개는 콘텐츠와 파일 검토 및 승인 이후 진행합니다.
+
+[Attic AI 설정과 로컬·운영 검증 방법](docs/ATTIC_AI.md)

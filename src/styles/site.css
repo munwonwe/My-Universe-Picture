@@ -335,6 +335,11 @@ p {
     padding-top: 26px;
   }
 }
+@media (max-width: 400px) {
+  .header nav a {
+    padding-inline: 5px;
+  }
+}
 @media (max-width: 390px) {
   .wrap {
     width: calc(100% - 24px);
@@ -349,6 +354,18 @@ p {
   }
   .brand small {
     font-size: 8px;
+  }
+}
+@media (max-width: 355px) {
+  .brand-title {
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  .brand small {
+    font-size: 7px;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
   }
 }
 @media (prefers-reduced-motion: reduce) {

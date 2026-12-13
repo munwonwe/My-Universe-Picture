@@ -5,6 +5,7 @@ import {
   House,
   Pause,
   MoonStar,
+  Sparkles,
   UserRound,
 } from "lucide-react";
 import { NavLink, Link, Outlet, useLocation } from "react-router-dom";
@@ -72,6 +73,10 @@ export function Frame() {
             <NavLink to="/board">
               <BookOpen size={15} />
               게시판
+            </NavLink>
+            <NavLink to="/chat">
+              <Sparkles size={15} />
+              Attic AI
             </NavLink>
           </nav>
           <div className="header-weather">

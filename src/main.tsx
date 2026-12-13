@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { HashRouter, Link, Route, Routes } from "react-router-dom";
 import { Frame, PageHeading } from "./components/Frame.tsx";
@@ -10,11 +11,23 @@ import "./styles/home.css";
 import "./styles/content.css";
 import "./styles/static.css";
 
+const Chat = lazy(() => import("./pages/Chat.tsx"));
+
 createRoot(document.getElementById("root")!).render(
   <HashRouter>
     <Routes>
       <Route element={<Frame />}>
         <Route index element={<Home />} />
+        <Route
+          path="chat"
+          element={
+            <Suspense
+              fallback={<p role="status">Attic AI를 불러오는 중입니다.</p>}
+            >
+              <Chat />
+            </Suspense>
+          }
+        />
         <Route path="owner" element={<Owner />} />
         <Route path="board" element={<Board />} />
         <Route path="board/:id" element={<PostDetail />} />
