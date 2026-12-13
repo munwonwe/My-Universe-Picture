@@ -3,11 +3,14 @@ import { expect, test, type Page } from "@playwright/test";
 const prefix = "/My-Universe-Picture/";
 const origin = "https://munwonwe.github.io";
 const endpoint = "https://attic-ai.munwonwe.workers.dev/chat";
-const scriptUrl =
-  "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+const scriptUrl = "https://challenges.cloudflare.com/turnstile/v0/api.js";
 
 // Intercept both external dependencies in this test browser only.
-async function mountChat(page: Page) {
+async function mountChat(
+  page: Page,
+  options: { deferReady?: boolean; failFirstLoad?: boolean } = {},
+) {
+  const loading = { requests: 0 };
   await page.route(origin + "/**", (route) =>
     route
       .fetch({
@@ -15,16 +18,31 @@ async function mountChat(page: Page) {
       })
       .then((upstream) => route.fulfill({ response: upstream })),
   );
-  await page.route(scriptUrl, (route) =>
-    route.fulfill({
-      contentType: "application/javascript",
-      body: `
+  await page.route(
+    (url) => url.origin + url.pathname === scriptUrl,
+    (route) => {
+      loading.requests++;
+      if (options.failFirstLoad && loading.requests === 1)
+        return route.abort("failed");
+      return route.fulfill({
+        contentType: "application/javascript",
+        body: `
+      const script = document.currentScript;
+      const params = new URL(script.src).searchParams;
+      const callback = params.get("onload");
+      let loaded = false;
+      let mounts = 0;
       let nextToken = 0;
       let widget;
       window.turnstile = {
-        ready(callback) { callback(); },
+        ready() {
+          if (script.async || script.defer) throw new Error("Remove async/defer from the Turnstile api.js script tag before using turnstile.ready().");
+          throw new Error("Use the explicit onload callback");
+        },
         render(host, options) {
+          if (!loaded || widget) throw new Error("Widget rendered before onload or rendered twice");
           const button = document.createElement("button");
+          button.dataset.mounts = String(++mounts);
           button.type = "button";
           button.textContent = "테스트 인증";
           button.dataset.action = options.action;
@@ -32,10 +50,12 @@ async function mountChat(page: Page) {
           button.onclick = () => options.callback("mock-challenge-" + (++nextToken));
           host.append(button);
           const expire = () => options["expired-callback"]();
-          const fail = () => options["error-callback"]();
+          const fail = () => options["error-callback"]("110600");
+          const timeout = () => options["timeout-callback"]();
           window.addEventListener("mock-expired", expire);
           window.addEventListener("mock-challenge-error", fail);
-          widget = {button, expire, fail};
+          window.addEventListener("mock-timeout", timeout);
+          widget = {button, expire, fail, timeout};
           return "test-widget";
         },
         reset(id) {
@@ -46,12 +66,25 @@ async function mountChat(page: Page) {
           widget.button.remove();
           window.removeEventListener("mock-expired", widget.expire);
           window.removeEventListener("mock-challenge-error", widget.fail);
+          window.removeEventListener("mock-timeout", widget.timeout);
+          widget = undefined;
         },
       };
+      function signalLoaded() {
+        if (params.get("render") !== "explicit" || !callback || typeof window[callback] !== "function") {
+          throw new Error("Missing explicit onload callback");
+        }
+        loaded = true;
+        window[callback]();
+      }
+      if (${!!options.deferReady}) window.addEventListener("mock-script-ready", signalLoaded, { once: true });
+      else setTimeout(signalLoaded, 30);
     `,
-    }),
+      });
+    },
   );
   await page.goto(origin + prefix + "#/chat");
+  return loading;
 }
 
 test("chat at localhost is a responsive preview without production requests", async ({
@@ -59,7 +92,7 @@ test("chat at localhost is a responsive preview without production requests", as
 }, info) => {
   const external: string[] = [];
   page.on("request", (request) => {
-    if (request.url() === endpoint || request.url() === scriptUrl)
+    if (request.url() === endpoint || request.url().startsWith(scriptUrl))
       external.push(request.url());
   });
   await page.setViewportSize({ width: 320, height: 760 });
@@ -78,6 +111,49 @@ test("chat at localhost is a responsive preview without production requests", as
     path: info.outputPath("attic-ai-mobile.png"),
     fullPage: true,
   });
+});
+
+test("waits for the vendor onload signal and shares a single script across navigation", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const loading = await mountChat(page, { deferReady: true });
+  await expect.poll(() => loading.requests).toBe(1);
+  await page.waitForFunction(
+    () => typeof window.turnstile?.render === "function",
+  );
+  const verify = page.getByRole("button", { name: "테스트 인증" });
+  await expect(verify).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "보안 인증을 불러오는 중입니다." }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "홈", exact: true }).click();
+  await page.getByRole("link", { name: "Attic AI" }).click();
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("mock-script-ready")),
+  );
+  await expect(verify).toHaveCount(1);
+  await expect(verify).toHaveAttribute("data-mounts", "1");
+  await page.getByRole("link", { name: "홈", exact: true }).click();
+  await expect(verify).toHaveCount(0);
+  await page.getByRole("link", { name: "Attic AI" }).click();
+  await expect(verify).toHaveAttribute("data-mounts", "2");
+  expect(loading.requests).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test("retries a failed script without leaving a duplicate script tag", async ({
+  page,
+}) => {
+  const loading = await mountChat(page, { failFirstLoad: true });
+  await expect(page.getByRole("alert")).toContainText("SCRIPT_LOAD_FAILED");
+  await page.getByRole("button", { name: "인증 다시 시도" }).click();
+  await expect(page.getByRole("button", { name: "테스트 인증" })).toBeVisible();
+  expect(loading.requests).toBe(2);
+  await expect(page.locator('script[src^="' + scriptUrl + '"]')).toHaveCount(1);
 });
 
 test("sends only the current question with a new challenge and stores, copies and deletes answers", async ({
@@ -188,14 +264,17 @@ test("handles expired verification and each API failure without losing the quest
   await page.evaluate(() =>
     window.dispatchEvent(new Event("mock-challenge-error")),
   );
-  await expect(page.getByRole("alert")).toContainText(
-    "보안 인증을 완료하지 못했습니다",
-  );
+  await expect(page.getByRole("alert")).toContainText("오류 코드: 110600");
   await page.getByRole("button", { name: "인증 다시 시도" }).click();
   await verify.click();
   await page.evaluate(() => window.dispatchEvent(new Event("mock-expired")));
   await expect(send).toBeDisabled();
   await expect(page.getByRole("alert")).toContainText("인증이 만료");
+  await page.getByRole("button", { name: "인증 다시 시도" }).click();
+  await verify.click();
+  await page.evaluate(() => window.dispatchEvent(new Event("mock-timeout")));
+  await expect(send).toBeDisabled();
+  await expect(page.getByRole("alert")).toContainText("인증 시간이 초과");
   await page.getByRole("button", { name: "인증 다시 시도" }).click();
   for (const message of [
     "질문을 처리할 수 없습니다",

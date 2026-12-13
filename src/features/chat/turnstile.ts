@@ -11,11 +11,10 @@ type WidgetOptions = {
   "refresh-timeout": "never";
   callback: (token: string) => void;
   "expired-callback": () => void;
-  "error-callback": () => boolean;
+  "error-callback": (code: string) => boolean;
   "timeout-callback": () => void;
 };
 type Turnstile = {
-  ready(callback: () => void): void;
   render(element: HTMLElement, options: WidgetOptions): string;
   reset(widget: string): void;
   remove(widget: string): void;
@@ -23,32 +22,59 @@ type Turnstile = {
 declare global {
   interface Window {
     turnstile?: Turnstile;
+    [callback: `atticTurnstileLoaded${number}`]: (() => void) | undefined;
   }
 }
 
+type LoadErrorCode =
+  "SCRIPT_LOAD_FAILED" | "SCRIPT_LOAD_TIMEOUT" | "API_UNAVAILABLE";
+
+class TurnstileLoadError extends Error {
+  constructor(readonly code: LoadErrorCode) {
+    super(code);
+  }
+}
+
+let nextAttempt = 0;
 let scriptPromise: Promise<Turnstile> | undefined;
+
 function loadTurnstile(): Promise<Turnstile> {
   if (!scriptPromise) {
     scriptPromise = new Promise((resolve, reject) => {
+      const callbackName = `atticTurnstileLoaded${++nextAttempt}` as const;
       const script = document.createElement("script");
-      script.src =
-        "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      const url = new URL(
+        "https://challenges.cloudflare.com/turnstile/v0/api.js",
+      );
+      url.searchParams.set("onload", callbackName);
+      url.searchParams.set("render", "explicit");
+      script.src = url.href;
       script.async = true;
-      const timer = window.setTimeout(fail, 15_000);
-      function fail() {
+
+      const timer = window.setTimeout(
+        () => fail("SCRIPT_LOAD_TIMEOUT"),
+        15_000,
+      );
+      function cleanup() {
         clearTimeout(timer);
-        script.remove();
-        reject(new Error("Turnstile script unavailable"));
+        delete window[callbackName];
+        script.onerror = null;
       }
-      script.onerror = fail;
-      script.onload = () => {
+      function fail(code: LoadErrorCode) {
+        cleanup();
+        script.remove();
+        reject(new TurnstileLoadError(code));
+      }
+
+      // Cloudflare calls this global after initialization, even with an async script.
+      window[callbackName] = () => {
         const api = window.turnstile;
-        if (!api) return fail();
-        api.ready(() => {
-          clearTimeout(timer);
-          resolve(api);
-        });
+        if (!api || typeof api.render !== "function")
+          return fail("API_UNAVAILABLE");
+        cleanup();
+        resolve(api);
       };
+      script.onerror = () => fail("SCRIPT_LOAD_FAILED");
       document.head.append(script);
     });
     void scriptPromise.catch(() => {
@@ -58,26 +84,30 @@ function loadTurnstile(): Promise<Turnstile> {
   return scriptPromise;
 }
 
-type Challenge = "loading" | "waiting" | "ready" | "expired" | "error";
+type Challenge =
+  "loading" | "waiting" | "ready" | "expired" | "timeout" | "error";
 
 export function useTurnstile(enabled: boolean) {
   const host = useRef<HTMLDivElement>(null);
   const widget = useRef<{ api: Turnstile; id: string } | null>(null);
   const token = useRef("");
-  const [status, setStatus] = useState<Challenge>("loading");
+  const [challenge, setChallenge] = useState<{
+    status: Challenge;
+    errorCode?: string;
+  }>({ status: "loading" });
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    function update(next: Challenge, value = "") {
+    function update(next: Challenge, value = "", errorCode?: string) {
       if (!active) return;
       token.current = value;
-      setStatus(next);
+      setChallenge({ status: next, errorCode });
     }
     void loadTurnstile()
       .then((api) => {
-        if (!active || !host.current) return;
+        if (!active || !host.current || widget.current) return;
         update("waiting");
         const id = api.render(host.current, {
           sitekey: siteKey,
@@ -89,15 +119,24 @@ export function useTurnstile(enabled: boolean) {
           "refresh-timeout": "never",
           callback: (value) => update(value ? "ready" : "error", value),
           "expired-callback": () => update("expired"),
-          "error-callback": () => {
-            update("error");
+          "error-callback": (code) => {
+            if (active) console.error("[Attic AI] Turnstile error code:", code);
+            update("error", "", code);
             return true;
           },
-          "timeout-callback": () => update("expired"),
+          "timeout-callback": () => update("timeout"),
         });
         widget.current = { api, id };
       })
-      .catch(() => update("error"));
+      .catch((error: unknown) =>
+        update(
+          "error",
+          "",
+          error instanceof TurnstileLoadError
+            ? error.code
+            : "WIDGET_INIT_FAILED",
+        ),
+      );
     return () => {
       active = false;
       token.current = "";
@@ -109,15 +148,15 @@ export function useTurnstile(enabled: boolean) {
   function reset() {
     token.current = "";
     if (!widget.current) {
-      setStatus("loading");
+      setChallenge({ status: "loading" });
       setRevision((value) => value + 1);
       return;
     }
-    setStatus("waiting");
+    setChallenge({ status: "waiting" });
     try {
       widget.current.api.reset(widget.current.id);
     } catch {
-      setStatus("loading");
+      setChallenge({ status: "loading" });
       setRevision((value) => value + 1);
     }
   }
@@ -125,8 +164,8 @@ export function useTurnstile(enabled: boolean) {
   function consume() {
     const value = token.current;
     token.current = "";
-    setStatus("waiting");
+    setChallenge({ status: "waiting" });
     return value;
   }
-  return { host, status, reset, consume };
+  return { host, ...challenge, reset, consume };
 }

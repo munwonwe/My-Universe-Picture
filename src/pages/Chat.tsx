@@ -265,11 +265,20 @@ export default function Chat() {
                 <p role="status">보안 인증 완료</p>
               )}
               {(challenge.status === "expired" ||
+                challenge.status === "timeout" ||
                 challenge.status === "error") && (
                 <p role="alert">
                   {challenge.status === "expired"
                     ? "보안 인증이 만료되었습니다."
-                    : "보안 인증을 완료하지 못했습니다."}{" "}
+                    : challenge.status === "timeout"
+                      ? "보안 인증 시간이 초과되었습니다."
+                      : "보안 인증을 완료하지 못했습니다."}
+                  {challenge.errorCode && (
+                    <>
+                      {" "}
+                      (오류 코드: <code>{challenge.errorCode}</code>)
+                    </>
+                  )}{" "}
                   <button
                     type="button"
                     disabled={!!pending}

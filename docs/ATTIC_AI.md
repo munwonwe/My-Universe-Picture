@@ -17,3 +17,9 @@ GitHub Pages의 `#/chat`에서 Cloudflare Worker v0.2.0에 현재 질문만 보�
 ## 공개 승인 후 확인
 
 운영 사이트에서 실제 Turnstile 인증을 완료하고 일반 질문을 한 건 전송해 신규 토큰 발급, CORS 응답과 답변 표시를 확인합니다. 성공 후 다음 질문에서 새 인증이 완료되어야 전송할 수 있는지도 확인합니다.
+
+## v1.0.1 초기화
+
+비동기 Turnstile 스크립트는 [Cloudflare Explicit Rendering](https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/)의 `render=explicit`과 전역 `onload` 콜백으로 초기화합니다. 콜백이 오기 전에는 위젯을 생성하지 않으며, 페이지를 이동해도 로드 중이거나 이미 로드된 동일 스크립트를 공유합니다. 위젯이 반환한 오류 코드는 화면과 브라우저 콘솔에 표시합니다. 토큰 만료와 인증 시간 초과는 구분해 안내합니다.
+
+이전 Playwright 스텁은 `ready()` 콜백을 즉시 호출해 비동기 스크립트에서 Cloudflare가 해당 호출을 거부하는 조건을 재현하지 못했습니다. 회귀 테스트는 이 호출을 거부하고 공식 onload 신호를 지연해서, 신호 전에는 렌더링하지 않고 신호 후에는 한 번만 렌더링하는지 확인합니다.
